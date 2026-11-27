@@ -1,0 +1,37 @@
+# region TEMPLATE MANAGED
+# endregion
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # A smaller cache; CI builds each commit once, which incremental builds do not pay for.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # For check:history.
+          fetch-depth: 0
+      - run: |
+          rustup component add clippy rustfmt llvm-tools-preview
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v5
+      - run: mise run init
+      - run: mise run ci

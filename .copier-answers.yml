@@ -1,0 +1,17 @@
+# TEMPLATE MANAGED
+# Copier writes this file.
+_commit: v0.1.0
+_src_path: https://github.com/ciuzhienki/template.git
+contributing: true
+deploy: false
+description: Text that varies by configuration, such as the language, for Rust apps
+    on the server and in the browser.
+dioxus: none
+github: true
+languages:
+- rust
+license: mit
+pandoc: false
+project_name: Wording
+project_slug: wording
+web: true
