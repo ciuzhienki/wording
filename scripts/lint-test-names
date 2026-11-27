@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Managed by template
+# Checks the names of the standalone test files, <name>[.<type>].test.<ext>: <name> is in kebab-case, and <type> is a test level or a kind of test from the ISTQB glossary (https://glossary.istqb.org). A file without a type holds unit tests.
+#
+# usage: lint-test-names [<pathspec>...]
+#   pathspec  limits the files, like git ls-files (default: every file)
+set -euo pipefail
+
+# The scripts beside this one, which it runs from the directory that the task runs in.
+DIR=$(cd "$(dirname "$0")" && pwd)
+log() { "$DIR/log" "$1" lint-test-names "$2"; }
+# The levels above unit, then the kinds that run apart from the others.
+TYPES=(integration system acceptance smoke performance fuzz)
+
+status=0
+while IFS= read -r -d '' path; do
+  file=${path##*/}
+  stem=${file%%.test.*}
+  name=${stem%%.*}
+  type=
+  [[ $stem != *.* ]] || type=${stem#*.}
+  if [[ ! $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+    log E "$path: '$name' should be in lowercase kebab-case"
+    status=1
+  elif [[ $type == unit ]]; then
+    log E "$path: unit is the default (hint: drop .unit from the name)"
+    status=1
+  elif [[ -n $type ]] && ! printf '%s\n' "${TYPES[@]}" | grep -qxF -- "$type"; then
+    log E "$path: '$type' is not a test type (hint: one of ${TYPES[*]}, or none for unit tests)"
+    status=1
+  fi
+done < <("$DIR/ls-files" ':(glob)**/*.test.*' "$@")
+exit "$status"

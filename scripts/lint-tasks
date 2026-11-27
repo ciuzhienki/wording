@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Managed by template
+# Checks that no task from outside the project, such as from the global configuration of mise, joins a group of the project's tasks by its name, as a task lint:x joins lint, since the group would then run it too. mise has no option that leaves out the global tasks alone.
+#
+# usage: lint-tasks
+set -euo pipefail
+
+# The script that prints a line in the format of the logs, found before any cd.
+LOG=$(cd "$(dirname "$0")" && pwd)/log
+log() { "$LOG" "$1" lint-tasks "$2"; }
+cd "$(git rev-parse --show-toplevel)"
+
+outside=$(mise tasks ls --json --hidden --include-global |
+  jq -r --arg root "$(pwd -P)/" '.[] | select(.name | test("^(fmt|lint|check|build|test|coverage):")) | select(.source | startswith($root) | not) | "\(.name) of \(.source)"')
+[[ -n $outside ]] || exit 0
+while IFS= read -r task; do
+  log E "$task joins a group of the project (hint: rename it there)"
+done <<<"$outside"
+exit 1

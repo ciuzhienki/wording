@@ -1,0 +1,136 @@
+# Managed by template
+[env]
+_.file = [".env", ".env.local"]
+
+[tools]
+bats = "latest"
+copier = "latest"
+dotenv-linter = "latest"
+git-cliff = "latest"
+gitleaks = "latest"
+rumdl = "latest"
+shellcheck = "latest"
+shfmt = "latest"
+taplo = "latest"
+vale = "latest"
+
+# Setup
+[tasks.init]
+description = "Enable the Git hooks and download the Vale styles; run once per clone"
+run = [
+  "git config core.hooksPath scripts/hooks",
+  "git config fetch.prune true",
+  "vale --config .vale.ini sync",
+]
+
+[tasks."template:update"]
+description = "Merge the latest version of the template, then resolve any conflicts"
+run = "copier update --trust --skip-answered"
+
+[tasks.timed]
+description = "Run a command with wall-clock and CPU timing, optional slow warning, and timeout: mise run timed -- [-w <s>] [-t <s>] <op> <cmd>..."
+run = "scripts/timed"
+
+# CI, which runs every check on every file; the pre-commit hook runs `fmt` and `lint` on the staged files.
+[tasks.ci]
+run = [
+  { task = "fmt" },
+  "git diff --exit-code",
+  { task = "lint" },
+  { task = "check" },
+  { task = "build" },
+  { task = "test" },
+]
+
+# Format
+[tasks.fmt]
+depends = ["fmt:*"]
+
+[tasks."fmt:md"]
+# Every run names .rumdl.toml, which `rumdl` would otherwise look for above the project too.
+run = "scripts/ls-files '*.md' | xargs -0 -r rumdl fmt --silent --config .rumdl.toml --"
+
+[tasks."fmt:sh"]
+run = "scripts/ls-files | xargs -0 -r shfmt -f=0 | xargs -0 -r shfmt -w -i 2 -s"
+
+[tasks."fmt:toml"]
+run = "scripts/ls-files '*.toml' | xargs -0 -r taplo fmt"
+
+# Lint, of the files that scripts/ls-files lists, without the network.
+[tasks.lint]
+depends = ["lint:*"]
+
+[tasks."lint:env"]
+run = "scripts/ls-files ':(glob)**/.env*' | xargs -0 -r dotenv-linter check"
+
+[tasks."lint:json"]
+run = "scripts/ls-files '*.json' | xargs -0 -r jq empty"
+
+[tasks."lint:license"]
+description = "Check that LICENSE.txt exists, added or not; the pre-commit hook requires it in the commit"
+run = "git ls-files --cached --others --exclude-standard --error-unmatch LICENSE.txt >/dev/null"
+
+[tasks."lint:links"]
+run = "scripts/ls-files '*.md' | xargs -0 -r scripts/lint-links"
+
+[tasks."lint:md"]
+run = "scripts/ls-files '*.md' | xargs -0 -r rumdl check --config .rumdl.toml --"
+
+[tasks."lint:readme"]
+description = "Check that README keeps the layout adapted from Standard Readme with a Table of Contents"
+run = "scripts/ls-files ':(glob,icase,top)readme*' | xargs -0 -r scripts/lint-readme"
+
+[tasks."lint:size"]
+description = "Check the lines of each file and the files of each directory; a task of this name in mise.toml sets other limits"
+run = "scripts/lint-size"
+
+[tasks."lint:sh"]
+run = "scripts/ls-files | xargs -0 -r shfmt -f=0 | xargs -0 -r -n 4 -P 8 shellcheck -x"
+
+[tasks."lint:tasks"]
+run = "scripts/lint-tasks"
+
+[tasks."lint:test-names"]
+run = "scripts/lint-test-names"
+
+[tasks."lint:toml"]
+run = "scripts/ls-files '*.toml' | xargs -0 -r taplo lint"
+
+[tasks."lint:vale"]
+run = "scripts/ls-files | xargs -0 -r vale --config .vale.ini"
+
+# Check, of the whole project, which may build it or reach the network.
+[tasks.check]
+depends = ["check:*"]
+
+[tasks."check:secrets"]
+run = "gitleaks git --redact --no-banner --log-level warn"
+
+[tasks."check:template"]
+description = "Check that the files the template manages are unchanged"
+run = "scripts/check-template"
+
+[tasks."check:version"]
+description = "Check that every manifest has the version of the last release"
+run = "scripts/check-version"
+
+# Release
+[tasks.release]
+description = "Run ci, then set the next version from the conventional commits in every manifest, commit it, and tag it"
+run = "scripts/release"
+
+# Build
+[tasks.build]
+depends = ["build:*"]
+
+# Test
+[tasks.test]
+depends = ["test:*"]
+
+[tasks."test:sh"]
+run = "scripts/ls-files '*.bats' | xargs -0 -r bats"
+
+# Coverage
+[tasks.coverage]
+description = "Report the lines that the tests run"
+depends = ["coverage:*"]

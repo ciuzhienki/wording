@@ -1,0 +1,4 @@
+// `biome` uses this file instead of one above the project. It is .jsonc, which `lint:json` does not read, for the comments.
+{
+	"extends": ["./.config/biome.base.jsonc"]
+}

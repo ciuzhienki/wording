@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# Managed by template
+# Checks that each README file keeps the layout adapted from Standard Readme (https://github.com/RichardLitt/standard-readme) with a required Table of Contents: file naming, a single level-1 heading without front matter, a short description under 120 characters, required sections (Table of Contents, Install, Usage, Contributing, License), section order, and Table of Contents links for the title and every level-two heading (including itself). Non-English localized files (README.<lang>.md) skip the English section-name checks.
+#
+# usage: lint-readme <file.md>...
+set -euo pipefail
+
+# The script that prints a line in the format of the logs, found before any cd.
+LOG=$(cd "$(dirname "$0")" && pwd)/log
+log() { "$LOG" "$1" lint-readme "$2"; }
+# Prints the header's lines from "usage:" to the next bare "#" or code line.
+usage() {
+  sed -En '/^# usage:/,/^(#|[^#].*)$/{/^# /p}' "$0" | sed 's/^# \?//' >&2
+  exit 1
+}
+
+(($#)) || usage
+[[ $1 != -* ]] || usage
+
+status=0
+for file in "$@"; do
+  base=$(basename "$file")
+  if [[ ! $base =~ ^README(\.[a-z]{2,3}(-[A-Za-z0-9]+)*)?\.md$ ]]; then
+    log E "$file: file name must be README.md or README.<bcp47>.md"
+    status=1
+  fi
+
+  check_english=0
+  [[ $base == README.md || $base =~ ^README\.en(-[A-Za-z0-9]+)*\.md$ ]] && check_english=1
+
+  while IFS=$'\t' read -r message; do
+    log E "$file:$message"
+    status=1
+  done < <(
+    awk -v check_english="$check_english" '
+      function fail(line, msg) {
+        if (line > 0) printf "%d: %s\n", line, msg
+        else printf " %s\n", msg
+      }
+      function trim(s) {
+        sub(/^[[:space:]]+/, "", s)
+        sub(/[[:space:]]+$/, "", s)
+        return s
+      }
+      function slugify(s) {
+        s = tolower(s)
+        gsub(/[^a-z0-9 _-]/, "", s)
+        gsub(/ /, "-", s)
+        return s
+      }
+      function is_media_line(s) {
+        if (s ~ /^!\[[^]]*\](\([^)]*\)|\[[^]]*\])[[:space:]]*$/) return 1
+        if (s ~ /^\[!\[[^]]*\](\([^)]*\)|\[[^]]*\])\](\([^)]*\)|\[[^]]*\])[[:space:]]*$/) return 1
+        if (s ~ /^\[[^]]+\]:[[:space:]]+/) return 1
+        return 0
+      }
+      function strip_comments(line,    out, pos, endpos) {
+        had_comment = 0
+        out = ""
+        while (length(line) > 0) {
+          if (in_comment) {
+            had_comment = 1
+            endpos = index(line, "-->")
+            if (endpos > 0) {
+              in_comment = 0
+              line = substr(line, endpos + 3)
+            } else {
+              line = ""
+            }
+          } else {
+            pos = index(line, "<!--")
+            if (pos > 0) {
+              had_comment = 1
+              out = out substr(line, 1, pos - 1)
+              line = substr(line, pos + 4)
+              endpos = index(line, "-->")
+              if (endpos > 0) {
+                line = substr(line, endpos + 3)
+              } else {
+                in_comment = 1
+                line = ""
+              }
+            } else {
+              out = out line
+              line = ""
+            }
+          }
+        }
+        return out
+      }
+      BEGIN {
+        rank["table-of-contents"] = 1; group["table-of-contents"] = "head"; canon["table-of-contents"] = "table-of-contents"; pretty["table-of-contents"] = "Table of Contents"
+        rank["security"] = 2; group["security"] = "head"; canon["security"] = "security"; pretty["security"] = "Security"
+        rank["background"] = 3; group["background"] = "head"; canon["background"] = "background"; pretty["background"] = "Background"
+        rank["install"] = 4; group["install"] = "head"; canon["install"] = "install"; pretty["install"] = "Install"
+        rank["usage"] = 5; group["usage"] = "head"; canon["usage"] = "usage"; pretty["usage"] = "Usage"
+        rank["api"] = 6; group["api"] = "tail"; canon["api"] = "api"; pretty["api"] = "API"
+        rank["maintainer"] = 7; group["maintainer"] = "tail"; canon["maintainer"] = "maintainers"; pretty["maintainers"] = "Maintainers"
+        rank["maintainers"] = 7; group["maintainers"] = "tail"; canon["maintainers"] = "maintainers"
+        rank["thanks"] = 8; group["thanks"] = "tail"; canon["thanks"] = "thanks"; pretty["thanks"] = "Thanks"
+        rank["credits"] = 8; group["credits"] = "tail"; canon["credits"] = "thanks"
+        rank["acknowledgements"] = 8; group["acknowledgements"] = "tail"; canon["acknowledgements"] = "thanks"
+        rank["contributing"] = 9; group["contributing"] = "tail"; canon["contributing"] = "contributing"; pretty["contributing"] = "Contributing"
+        rank["license"] = 10; group["license"] = "tail"; canon["license"] = "license"; pretty["license"] = "License"
+
+        fence_char = ""
+        fence_len = 0
+        in_comment = 0
+        in_frontmatter = 0
+        seen_h1 = 0
+        h1_title = ""
+        h1_slug = ""
+        seen_before_h1 = 0
+        seen_short_desc = 0
+        preamble_comment = 0
+        sec_count = 0
+        toc_idx = 0
+      }
+      NR == 1 && $0 ~ /^---[[:space:]]*$/ {
+        fail(1, "YAML front matter is not allowed; start with a level-1 heading")
+        in_frontmatter = 1
+        next
+      }
+      in_frontmatter {
+        if ($0 ~ /^(---|\.\.\.)[[:space:]]*$/) in_frontmatter = 0
+        next
+      }
+      {
+        sub(/\r$/, "")
+        if (fence_char != "") {
+          if (sec_count > 0) sec_has_content[sec_count] = 1
+          if (match($0, /^[[:space:]]{0,3}(`{3,}|~{3,})[[:space:]]*$/)) {
+            t = trim($0)
+            if (substr(t, 1, 1) == fence_char && length(t) >= fence_len) {
+              fence_char = ""
+              fence_len = 0
+            }
+          }
+          next
+        }
+        if (!in_comment && match($0, /^[[:space:]]{0,3}(`{3,}|~{3,})/)) {
+          t = trim($0)
+          c = substr(t, 1, 1)
+          m = 0
+          while (substr(t, m + 1, 1) == c) m++
+          if (c == "~" || index(substr(t, m + 1), "`") == 0) {
+            fence_char = c
+            fence_len = m
+            if (sec_count > 0) sec_has_content[sec_count] = 1
+            next
+          }
+        }
+
+        clean = trim(strip_comments($0))
+        if (sec_count == 0 && seen_h1 && had_comment) preamble_comment = 1
+        if (sec_count > 0 && had_comment) sec_has_comment[sec_count] = 1
+        if (clean == "") next
+
+        if (clean ~ /^#[[:space:]]+/) {
+          raw = clean
+          sub(/^#[[:space:]]+/, "", raw)
+          sub(/[[:space:]]+#+[[:space:]]*$/, "", raw)
+          raw = trim(raw)
+          if (seen_h1) {
+            fail(NR, "duplicate level-1 heading")
+          } else {
+            if (seen_before_h1) fail(NR, "level-1 heading must come first")
+            seen_h1 = 1
+            h1_title = raw
+            h1_slug = slugify(raw)
+          }
+          next
+        }
+
+        if (!seen_h1) {
+          seen_before_h1 = 1
+          next
+        }
+
+        if (clean ~ /^##[[:space:]]+/) {
+          raw = clean
+          sub(/^##[[:space:]]+/, "", raw)
+          sub(/[[:space:]]+#+[[:space:]]*$/, "", raw)
+          raw = trim(raw)
+          sl = slugify(raw)
+          sec_count++
+          sec_title[sec_count] = raw
+          sec_slug[sec_count] = sl
+          sec_line[sec_count] = NR
+          sec_has_content[sec_count] = 0
+          sec_has_comment[sec_count] = 0
+          if (sl == "table-of-contents" && toc_idx == 0) toc_idx = sec_count
+          next
+        }
+
+        if (sec_count == 0) {
+          if (!seen_short_desc && !is_media_line(clean)) {
+            seen_short_desc = 1
+            if (clean ~ /^>[[:space:]]?/) {
+              fail(NR, "short description must not start with \x27>\x27")
+            } else if (length(clean) >= 120) {
+              fail(NR, "short description is " length(clean) " characters, must be under 120")
+            }
+          }
+          next
+        }
+
+        sec_has_content[sec_count] = 1
+        if (sec_count == toc_idx) {
+          rest = clean
+          while (match(rest, /\]\(#[^) ]+\)/)) {
+            anchor = substr(rest, RSTART + 3, RLENGTH - 4)
+            toc_links[anchor] = NR
+            rest = substr(rest, RSTART + RLENGTH)
+          }
+        }
+      }
+      END {
+        if (!seen_h1) {
+          fail(0, "missing level-1 heading")
+        } else if (!seen_short_desc && !preamble_comment) {
+          fail(0, "missing short description")
+        }
+
+        if (!check_english) exit
+
+        state = "head"
+        last_rank = 0
+        last_title = ""
+        extra_title = ""
+
+        for (i = 1; i <= sec_count; i++) {
+          sl = sec_slug[i]
+          title = sec_title[i]
+          line = sec_line[i]
+
+          if (sl == "extra-sections") {
+            fail(line, "\x27Extra Sections\x27 is a placeholder in the spec; use a descriptive heading")
+            continue
+          }
+
+          if (sl in rank) {
+            c = canon[sl]
+            r = rank[sl]
+            g = group[sl]
+
+            if (c in seen_canon) {
+              fail(line, "duplicate section \x27" title "\x27 (already seen on line " seen_canon[c] ")")
+              continue
+            }
+            seen_canon[c] = line
+
+            if (state == "head") {
+              if (g == "tail") state = "tail"
+              if (r < last_rank) {
+                fail(line, "section \x27" title "\x27 must come before \x27" last_title "\x27")
+              } else {
+                last_rank = r
+                last_title = title
+              }
+            } else if (state == "extra") {
+              if (g == "head") {
+                fail(line, "section \x27" title "\x27 must come before extra section \x27" extra_title "\x27")
+              } else {
+                state = "tail"
+                last_rank = r
+                last_title = title
+              }
+            } else {
+              if (g == "head" || r < last_rank) {
+                fail(line, "section \x27" title "\x27 must come before \x27" last_title "\x27")
+              } else {
+                last_rank = r
+                last_title = title
+              }
+            }
+          } else {
+            if (state == "head") {
+              state = "extra"
+              extra_title = title
+            } else if (state == "tail") {
+              fail(line, "unexpected section \x27" title "\x27 in tail (extra sections belong after Usage and before API)")
+            }
+          }
+        }
+
+        split("table-of-contents install usage contributing license", req, " ")
+        for (i = 1; i <= 5; i++) {
+          if (!(req[i] in seen_canon)) {
+            fail(0, "missing required \x27" pretty[req[i]] "\x27 section")
+          }
+        }
+
+        for (i = 1; i <= sec_count; i++) {
+          sl = sec_slug[i]
+          if (sec_has_content[i]) continue
+          if (sl == "table-of-contents" || sl == "contributing" || sl == "license") {
+            fail(sec_line[i], "required section \x27" sec_title[i] "\x27 is empty")
+          } else if (!sec_has_comment[i]) {
+            fail(sec_line[i], "section \x27" sec_title[i] "\x27 is empty")
+          }
+        }
+
+        if (toc_idx > 0 && sec_has_content[toc_idx]) {
+          if (h1_slug != "" && !(h1_slug in toc_links)) {
+            fail(sec_line[toc_idx], "Table of Contents is missing a link to \x27" h1_title "\x27 (#" h1_slug ")")
+          }
+          for (i = 1; i <= sec_count; i++) {
+            if (!(sec_slug[i] in toc_links)) {
+              fail(sec_line[toc_idx], "Table of Contents is missing a link to \x27" sec_title[i] "\x27 (#" sec_slug[i] ")")
+            }
+          }
+        }
+      }
+    ' "$file"
+  )
+done
+exit "$status"

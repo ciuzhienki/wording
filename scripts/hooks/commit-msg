@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Managed by template
+# Rejects a commit on a branch that is not main, <type>/<description>, release/<version>, or maintenance/<version>; a first commit other than "chore: initial commit"; and a message that git-cliff, reading the project's cliff.toml, does not take as a conventional commit. Merges, reverts, and the fixup!, squash!, and amend! commits of a rebase pass the message check.
+#
+# usage: commit-msg <message-file>
+set -euo pipefail
+
+# The script that prints a line in the format of the logs, found before any cd.
+LOG=$(cd "$(dirname "$0")/.." && pwd)/log
+log() { "$LOG" "$1" commit-msg "$2"; }
+fail() {
+  log E "$1"
+  exit 1
+}
+
+# A rebase commits on a detached HEAD, which has no branch to check.
+branch=$(git symbolic-ref -q --short HEAD || true)
+if [[ -n $branch && ! $branch =~ ^(main|[a-z]+/[a-z0-9]+(-[a-z0-9]+)*|(release|maintenance)/[0-9]+(\.[0-9]+)*)$ ]]; then
+  fail "branch '$branch' should be main, <type>/<kebab-case description>, release/<version>, or maintenance/<version>"
+fi
+
+# `git commit -v` appends the diff below a scissors line, which is not part of the message.
+message=$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$1" | git stripspace --strip-comments)
+subject=${message%%$'\n'*}
+# git-cliff reads commits from HEAD, so it cannot check the first one.
+if ! git rev-parse -q --verify HEAD >/dev/null; then
+  [[ $subject == 'chore: initial commit' ]] || fail "the first commit is '$subject' (hint: chore: initial commit)"
+  exit 0
+fi
+[[ $subject =~ ^(Merge|Revert|fixup!|squash!|amend!)\  ]] && exit 0
+
+command -v git-cliff >/dev/null || fail "git-cliff not found (hint: mise install, with mise activated in the shell)"
+# git cliff --with-commit panics on a message it rejects, so it gets an unreferenced commit with the same message instead, which Git prunes later.
+commit=$(git commit-tree 'HEAD^{tree}' -p HEAD <<<"$message")
+if ! GIT_CLIFF__GIT__REQUIRE_CONVENTIONAL=true RUST_LOG=error git cliff "HEAD..$commit" >/dev/null; then
+  fail "'$subject' is not a conventional commit (hint: <type>[(<scope>)]: <description>)"
+fi

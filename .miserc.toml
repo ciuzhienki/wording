@@ -1,0 +1,3 @@
+# Managed by template
+# mise searches no directory above the project, whose tasks would join the groups of the project, such as `test:*`, and whose tools would replace its own. It renders the template without a trusted configuration.
+ceiling_paths = ["{{ config_root | dirname }}"]

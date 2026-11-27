@@ -1,0 +1,15 @@
+# region Managed by template
+# Only what the scripts of the project generate, and secrets. The files of the system, an IDE, or a tool for large language models, such as .claude/, go in .git/info/exclude.
+.env
+.env.*
+*.pem
+*.key
+secrets/
+
+build/
+checkpoints/
+dist/
+logs/
+node_modules/
+target/
+# endregion

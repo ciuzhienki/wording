@@ -1,0 +1,14 @@
+_commit: 0d0c375
+_src_path: https://github.com/ciuzhienki/template.git
+deploy: false
+description: Text that varies by configuration, such as the language, for Rust apps
+    on the server and in the browser.
+dioxus: none
+formal_writing: false
+languages:
+- javascript
+- rust
+license: mit
+pandoc: false
+project_name: wording
+project_slug: wording

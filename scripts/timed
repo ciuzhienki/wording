@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Managed by template
+# Runs a command as an operation, and logs its outcome with its times in the format of scripts/log: completed, or failed with the status of the command; still running once it passes the warning, while it goes on; and timed out once it passes the timeout, which ends it and every process that it started, and exits with 124, as timeout(1) does. The command keeps its own output; the lines of this script go to the standard error.
+#
+# usage: timed [-w <seconds>] [-t <seconds>] [-h <hint>] <operation> <command> [<argument>...]
+#   -w  warn after this many seconds (default: no warning)
+#   -t  end the command after this many seconds (default: no timeout)
+#   -h  the hint of the warning and of the timeout
+set -euo pipefail
+
+dir=$(dirname "$0")
+# Prints the lines from "usage:" to the next bare "#" or code line.
+usage() {
+  sed -En '/^# usage:/,/^(#|[^#].*)$/{/^# /p}' "$0" | sed 's/^# \?//' >&2
+  exit 1
+}
+# Ends a process and the processes that it started, all of them listed before any ends.
+end_tree() {
+  local pids
+  pids=$(ps -A -o pid= -o ppid= | awk -v root="$1" '{ parent[$1] = $2 } END { for (p in parent) { q = p; while (q != root && q in parent && q > 1) q = parent[q]; if (q == root) print p } }')
+  # shellcheck disable=SC2086 # One argument for each process.
+  [[ -z $pids ]] || kill $pids 2>/dev/null || true
+}
+
+warn='' timeout='' hint=''
+while getopts w:t:h: option; do
+  case $option in
+  w) warn=$OPTARG ;;
+  t) timeout=$OPTARG ;;
+  h) hint=" (hint: $OPTARG)" ;;
+  *) usage ;;
+  esac
+done
+shift $((OPTIND - 1))
+(($# >= 2)) || usage
+operation=$1
+shift
+
+start=${EPOCHREALTIME:-$(date +%s)}
+marker=$(mktemp)
+helpers=()
+trap 'for helper in "${helpers[@]}"; do end_tree "$helper"; done; rm -f "$marker"' EXIT
+"$@" &
+pid=$!
+if [[ -n $warn ]]; then
+  (
+    sleep "$warn"
+    if kill -0 "$pid" 2>/dev/null; then
+      "$dir/log" W "$operation" "still running ($("$dir/elapsed" "$start" "$pid"))$hint"
+    fi
+  ) &
+  helpers+=("$!")
+fi
+if [[ -n $timeout ]]; then
+  (
+    sleep "$timeout"
+    if kill -0 "$pid" 2>/dev/null; then
+      echo timed-out >"$marker"
+      "$dir/log" E "$operation" "timed out ($("$dir/elapsed" "$start" "$pid"))$hint"
+      end_tree "$pid"
+    fi
+  ) &
+  helpers+=("$!")
+fi
+status=0
+wait "$pid" || status=$?
+# The helpers end before the last line, which they could otherwise interleave with.
+for helper in "${helpers[@]}"; do
+  end_tree "$helper"
+done
+helpers=()
+[[ ! -s $marker ]] || exit 124
+# The command has ended, so its time is among the children of this script.
+times=$("$dir/elapsed" "$start" $$)
+if ((status == 0)); then
+  "$dir/log" I "$operation" "completed ($times)"
+else
+  "$dir/log" E "$operation" "failed ($times)"
+fi
+exit "$status"

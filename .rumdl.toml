@@ -1,0 +1,2 @@
+# The settings of `rumdl`. Every task and script names this file with --config, so that no file above the project or of the user changes them.
+extends = ".config/rumdl.base.toml"

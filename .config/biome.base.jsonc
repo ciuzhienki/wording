@@ -1,0 +1,8 @@
+// Managed by template
+{
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": {
+		// Copier writes .copier-answers.yml in its own style on each update, and `rumdl` formats the Markdown.
+		"includes": ["**", "!.copier-answers.yml", "!**/*.md"]
+	}
+}

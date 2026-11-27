@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Managed by template
+# Prints a line in the plain-text log format that every program of the project follows, scripts or not:
+#
+#   <time> <level> <operation>: <outcome> [(wall=<seconds>s cpu=<seconds>s)] [(hint: <hint>)]
+#
+# The time is the wall-clock time in ISO 8601, or a sequence identifier, such as #1250, where there is none. The level is E, W, I, or T, for Error, Warning, Info, and Trace, which only a debug build logs. An operation that takes noticeable time gives its wall-clock and CPU time, child processes included, as scripts/elapsed prints them, and one of the standard outcomes: completed (I); still running (W) while it runs past its expected time, then completed, or completed late (W) when nothing could warn while it ran; and timed out (E). scripts/timed runs a command so. Structured logs carry the same as fields. For example:
+#
+#   2026-10-21T14:32:05Z E read config.json: unknown log level 'K'
+#   #1250 E read config.json: unknown log level 'K'
+#   2026-10-21T14:32:05Z I process data: completed (wall=12.4s cpu=8.1s)
+#   2026-10-21T14:32:05Z W generate report: still running (wall=30s cpu=10s) (hint: check the network)
+#
+# LOG_LEVEL, which the programs of the project read too, gives the least level that a line needs to print: error, warn, info, the default, trace, or off; any other value prints as info does.
+#
+# usage: [LOG_LEVEL=<level>] log <level> <operation> <outcome>
+#   level  E, W, I, or T
+set -euo pipefail
+
+# Prints the lines from "usage:" to the next bare "#" or code line.
+usage() {
+  sed -En '/^# usage:/,/^(#|[^#].*)$/{/^# /p}' "$0" | sed 's/^# \?//' >&2
+  exit 1
+}
+
+(($# == 3)) && [[ $1 == [EWIT] ]] || usage
+case ${LOG_LEVEL:-info} in
+off) exit 0 ;;
+error) [[ $1 == E ]] || exit 0 ;;
+warn) [[ $1 == [EW] ]] || exit 0 ;;
+trace) ;;
+*) [[ $1 != T ]] || exit 0 ;;
+esac
+printf '%s %s %s: %s\n' "$(date -u +%FT%TZ)" "$1" "$2" "$3" >&2

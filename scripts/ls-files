@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Managed by template
+# Lists the files that Git tracks or would track and that still exist, separated by null characters, so tasks need not handle files deleted but not yet committed. With LS_FILES=staged, which the pre-commit hook sets, it lists only the staged ones, so every task that takes its files from here checks only what the commit adds. The files of archives/ and the third-party ones of vendor/ are left out, so no formatter or linter touches them; this is the one place that leaves them out.
+#
+# usage: [LS_FILES=staged] ls-files [<pathspec>...]
+#   pathspec  limits the files, like git ls-files (default: every file)
+set -euo pipefail
+
+pathspec=(-- "$@" ':(exclude)archives/' ':(exclude)vendor/')
+if [[ ${LS_FILES:-} == staged ]]; then
+  git diff -z --cached --name-only --diff-filter=d "${pathspec[@]}"
+else
+  git ls-files -z --cached --others --exclude-standard "${pathspec[@]}"
+fi | while IFS= read -r -d '' file; do
+  # Git lists a device or a FIFO in the work tree too, such as the /dev/null that a sandbox mounts over a path it hides, though it tracks only files, links, and submodules; tar cannot create a device without root.
+  if [[ -f $file || -d $file || (-L $file && -e $file) ]]; then
+    printf '%s\0' "$file"
+  fi
+done

@@ -1,0 +1,23 @@
+# Managed by template
+# Rust comes from the system, with `rustup`; mise manages only the other tools.
+[tools]
+"aqua:taiki-e/cargo-llvm-cov" = "latest"
+cargo-insta = "latest"
+cargo-nextest = "latest"
+
+[tasks."fmt:rust"]
+run = "scripts/fmt-rust"
+
+[tasks."check:rust"]
+run = "cargo clippy --workspace --all-targets -- --deny warnings"
+
+[tasks."build:rust"]
+run = "cargo build --workspace"
+
+[tasks."test:rust"]
+# `cargo nextest` runs no documentation tests, so a library adds `cargo test --doc` to its tasks.
+run = "cargo nextest run --workspace --no-tests=warn"
+
+[tasks."coverage:rust"]
+description = "Run the Rust tests with coverage; needs `rustup component add llvm-tools-preview`"
+run = "cargo llvm-cov nextest --workspace --no-tests=warn"

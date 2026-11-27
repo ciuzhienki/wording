@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Managed by template
+# Checks the size of the files that scripts/ls-files lists, and of the directories that hold them, by the lines of a text file and by the files directly in a directory. A file past the first limit of lines warns that it may want splitting, and one past the second fails, unless .gitattributes marks it as a cohesive unit with the attribute cohesive. A directory past the first limit of files says that it may want subdividing, and one past the second warns, for when meaningful groupings exist. Generated files count for neither: the lock files, and those that .gitattributes marks linguist-generated. A project with stricter limits, such as those of a linter, overrides lint:size in mise.toml with its own options.
+#
+# usage: lint-size [-l <review>,<split>] [-d <review>,<split>]
+#   -l  the limits of the lines of a file (default: 400,800)
+#   -d  the limits of the files directly in a directory (default: 20,50)
+set -euo pipefail
+
+DIR=$(cd "$(dirname "$0")" && pwd)
+log() { "$DIR/log" "$1" lint-size "$2"; }
+# Prints the lines from "usage:" to the next bare "#" or code line.
+usage() {
+  sed -En '/^# usage:/,/^(#|[^#].*)$/{/^# /p}' "$0" | sed 's/^# \?//' >&2
+  exit 1
+}
+
+lines=400,800 files=20,50
+while getopts l:d: option; do
+  case $option in
+  l) lines=$OPTARG ;;
+  d) files=$OPTARG ;;
+  *) usage ;;
+  esac
+done
+shift $((OPTIND - 1))
+(($# == 0)) || usage
+IFS=, read -r review_lines split_lines <<<"$lines"
+IFS=, read -r review_files split_files <<<"$files"
+[[ $review_lines =~ ^[0-9]+$ && $split_lines =~ ^[0-9]+$ && $review_files =~ ^[0-9]+$ && $split_files =~ ^[0-9]+$ ]] || usage
+
+# Prints a line for each file of the listing that is not generated, with its attribute cohesive: "<set or unspecified> <file>".
+sources() {
+  "$DIR/ls-files" |
+    git check-attr -z --stdin linguist-generated cohesive |
+    tr '\0' '\n' |
+    awk '
+      NR % 3 == 1 { file = $0 } NR % 3 == 2 { attribute = $0 } NR % 3 == 0 { value[file, attribute] = $0; files[file] = 1 }
+      END {
+        for (f in files) {
+          if (value[f, "linguist-generated"] == "set" || f ~ /(^|\/)([^\/]*\.lock|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml)$/) continue
+          print value[f, "cohesive"], f
+        }
+      }' |
+    sort -k 2
+}
+
+status=0
+declare -A cohesive_map=() touched_dirs=()
+file_list=()
+while IFS= read -r entry; do
+  cohesive=${entry%% *}
+  file=${entry#* }
+  cohesive_map[$file]=$cohesive
+  file_list+=("$file")
+  dir=.
+  [[ $file != */* ]] || dir=${file%/*}
+  touched_dirs[$dir]=1
+done < <(sources)
+
+# Batch-filter binary and empty files, then count lines in one awk pass to avoid per-file forks.
+if ((${#file_list[@]})); then
+  while IFS= read -r line; do
+    count=${line%% *}
+    file=${line#* }
+    if ((count > split_lines)) && [[ ${cohesive_map[$file]:-} != set ]]; then
+      log E "$file: $count lines, past $split_lines (hint: split it, or mark a cohesive unit in .gitattributes: $file cohesive)"
+      status=1
+    elif ((count > review_lines)); then
+      log W "$file: $count lines, past $review_lines (hint: review it for splitting)"
+    fi
+  done < <(
+    { printf '%s\0' "${file_list[@]}" | xargs -0 -r grep -Il . -- 2>/dev/null || true; } |
+      tr '\n' '\0' |
+      xargs -0 -r awk 'FNR == 1 && prev != "" { print n, prev; n = 0 } { prev = FILENAME; n = FNR } END { if (prev != "") print n, prev }'
+  )
+fi
+
+# A directory counts every file directly in it, even when the hook lists only the staged ones.
+if ((${#touched_dirs[@]})); then
+  while read -r count dir; do
+    [[ -n ${touched_dirs[$dir]:-} ]] || continue
+    if ((count > split_files)); then
+      log W "$dir/: $count files, past $split_files (hint: split it where meaningful groupings exist)"
+    elif ((count > review_files)); then
+      log I "$dir/: $count files, past $review_files (hint: consider subdividing it)"
+    fi
+  done < <(LS_FILES='' sources | sed 's/^[^ ]* //' | sed -E 's|/[^/]*$||; t; s|.*|.|' | sort | uniq -c)
+fi
+exit "$status"

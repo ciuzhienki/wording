@@ -1,0 +1,3 @@
+# `cargo nextest` uses this file. It reports a test that runs longer than the period as slow, and ends one that runs for four periods as hung.
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }

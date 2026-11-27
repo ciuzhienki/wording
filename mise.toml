@@ -1,0 +1,29 @@
+# The tools and tasks of this project. Those in .config/mise/conf.d/ come from the template; a task here with the same name replaces the template's. Name a task `<group>:<target>` to join a group (`fmt`, `lint`, `check`, `build`, `test`, `coverage`), or `<verb>` / `<domain>:<verb>` otherwise. A task runs at most three lines that work on every platform, without variables, loops, or conditionals; anything longer goes in `scripts/<name>`, replacing `:` with `-` (e.g., `lint:size` uses `scripts/lint-size`).
+
+[tools]
+node = "lts"
+
+# Check
+[tasks."check:rust"]
+# Natively with every feature and with none, and for the browser with `web` and `lang`, which compiles for `wasm32`.
+run = [
+  "cargo clippy --all-targets --all-features -- --deny warnings",
+  "cargo clippy --all-targets -- --deny warnings",
+  "cargo clippy --all-targets --features web,lang,dioxus --target wasm32-unknown-unknown -- --deny warnings",
+]
+
+# Test
+[tasks."test:rust"]
+# With `icu`, so that negotiation runs with ICU4X.
+run = "cargo nextest run --all-features --no-tests=warn"
+
+[tasks."test:doc"]
+run = "cargo test --doc --all-features"
+
+[tasks."test:js"]
+run = "node src/lang.test.mjs"
+
+# Coverage
+[tasks."coverage:rust"]
+description = "Run the Rust tests with coverage; needs `rustup component add llvm-tools-preview`"
+run = "cargo llvm-cov nextest --all-features --no-tests=warn"

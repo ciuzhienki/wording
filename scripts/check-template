@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Managed by template
+# Checks that the files the template manages are as it renders them, at the version and with the answers of .copier-answers.yml. Copier keeps the files the project owns when they exist, so rendering over a copy of the project changes only a managed file that was edited, and over a stand-in for each file that the project lacks, only a managed file that was deleted. A file rendered as `# region Managed by template` through `# endregion` keeps only that prefix fixed, and the project may append below it.
+#
+# usage: check-template
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# The script that prints a line in the format of the logs, found before any cd.
+LOG=$(cd "$(dirname "$0")" && pwd)/log
+log() { "$LOG" "$1" check-template "$2"; }
+cd "$ROOT"
+ANSWERS=.copier-answers.yml
+
+fail() {
+  log E "$1"
+  exit 1
+}
+
+[[ -f $ANSWERS ]] || fail "$ANSWERS is missing (hint: the project does not come from the template)"
+# YAML quotes a commit whose short hash is all digits, which would read as a number.
+version=$(sed -nE "s/^_commit: (['\"]?)(.*)\1\$/\2/p" "$ANSWERS")
+src=$(sed -nE "s/^_src_path: (['\"]?)(.*)\1\$/\2/p" "$ANSWERS")
+if [[ $src =~ ^(https?://|ssh://|git@) ]] && ! git ls-remote --exit-code "$src" HEAD >/dev/null 2>&1; then
+  log W "cannot reach $src; skipping template check (hint: run check:template when online)"
+  exit 0
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+scripts/ls-files | tar --null -T - -cf - | tar -xf - -C "$tmp"
+render() {
+  copier recopy --trust --defaults --overwrite --skip-tasks --quiet --vcs-ref "$version" "$tmp" ||
+    fail "cannot render the template at $version (hint: check the network)"
+}
+render
+
+status=0
+while IFS= read -r -d '' path; do
+  file=${path#"$tmp"/}
+  [[ $file != "$ANSWERS" && -f $file ]] || continue
+  first=
+  IFS= read -r first <"$path" || true
+  if [[ $first == '# region Managed by template' && $(tail -n 1 "$path") == '# endregion' ]]; then
+    if ! head -c "$(($(wc -c <"$path")))" "$file" | cmp -s - "$path"; then
+      log E "$file differs in its managed region from the template at $version (hint: keep the managed region at the top, and put project settings below it)"
+      status=1
+    fi
+  elif ! cmp -s "$file" "$path"; then
+    log E "$file differs from the template at $version (hint: change it in the template, or git checkout it)"
+    status=1
+  elif [[ -x $path && ! -x $file ]]; then
+    log E "$file is not executable as in the template (hint: chmod +x $file)"
+    status=1
+  fi
+done < <(find "$tmp" -type f -print0)
+
+STAND_IN='the project lacks this file'
+missing=()
+while IFS= read -r -d '' path; do
+  file=${path#"$tmp"/}
+  [[ $file != "$ANSWERS" && ! -e $file ]] || continue
+  printf '%s' "$STAND_IN" >"$path"
+  missing+=("$file")
+done < <(find "$tmp" -type f -print0)
+if ((${#missing[@]})); then
+  render
+  for file in "${missing[@]}"; do
+    [[ $(<"$tmp/$file") != "$STAND_IN" ]] || continue
+    log E "$file is missing (hint: restore it from Git)"
+    status=1
+  done
+fi
+exit "$status"
