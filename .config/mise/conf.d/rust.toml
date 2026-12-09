@@ -14,6 +14,12 @@ run = "cargo clippy --workspace --all-targets -- --deny warnings"
 [tasks."build:rust"]
 run = "cargo build --workspace"
 
+# A library documents what it exports; `rustdoc` warns of a broken link or an example that it cannot read, which the check fails on.
+[tasks."check:doc"]
+description = "Build the documentation of the packages of the workspace, and fail on any warning of `rustdoc`"
+env = { RUSTDOCFLAGS = "--deny warnings" }
+run = "cargo doc --workspace --no-deps {{ vars.rust_test_args }}"
+
 [tasks."test:rust"]
 # The tests run instrumented, so that coverage:rust reports on this run rather than running them again; the build goes to target/llvm-cov-target/.
 run = [
