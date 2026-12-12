@@ -94,7 +94,7 @@ A change to the language negotiation rule goes into both `src/lang.rs` and `src/
 
 No test runs a browser, so after changing `src/web.rs` or `src/lang.js`, verify a single-page app and a full-stack app with a non-default table or language. The first paint should show the expected wording, a switch should update the text (and `<html lang>` in a single-page app using `lang`), a reload should keep the choice, and hydration should report no mismatch.
 
-Before pushing, run `mise run ci` on the committed state; on `main`, run `mise run release && git push --follow-tags`. Change template-managed files in the [Copier template](https://github.com/ciuzhienki/template), then merge them with `mise run update:template`.
+CI on GitHub runs `mise run ci` once for each tree of files. To release, on `main`, run `mise run bump && git push && mise run release`, then push the tag that it names. Change template-managed files in the [Copier template](https://github.com/ciuzhienki/template), then merge them with `mise run update:template`.
 
 <!-- Optional. The rules that a change could break without a test failing, and what breaks. -->
 

@@ -16,9 +16,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # `mise run ci`, once for each tree of files: a run on the same files as a run of this repository that passed, which scripts/ci-tree finds, such as main after the merge of a pull request, skips every step after it.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      # For the artifacts that scripts/ci-tree lists.
+      actions: read
     env:
       # A smaller cache; CI builds each commit once, which incremental builds do not pay for.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -28,10 +33,25 @@ jobs:
         with:
           # For check:history.
           fetch-depth: 0
-      - run: |
+      - id: tree
+        run: scripts/ci-tree >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.tree.outputs.passed == ''
+        run: |
           rustup component add clippy rustfmt llvm-tools-preview
           rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        if: steps.tree.outputs.passed == ''
       - uses: jdx/mise-action@v5
-      - run: mise run init
-      - run: mise run ci
+        if: steps.tree.outputs.passed == ''
+      - if: steps.tree.outputs.passed == ''
+        run: mise run init
+      - if: steps.tree.outputs.passed == ''
+        run: mise run ci
+      # The mark of the tree that passed, which scripts/ci-tree finds in the runs after this one.
+      - uses: actions/upload-artifact@v7
+        if: steps.tree.outputs.passed == ''
+        with:
+          name: ci-passed-${{ steps.tree.outputs.tree }}
+          path: ${{ steps.tree.outputs.file }}

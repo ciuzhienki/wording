@@ -1,10 +1,11 @@
 # TEMPLATE MANAGED
 # Copier writes this file.
-_commit: v0.1.2
+_commit: v0.2.0
 _src_path: https://github.com/ciuzhienki/template.git
 contributing: true
 deploy: false
-description: "Runtime text replacement by configuration, such as brand, tenant, or language, for Rust apps."
+description: Runtime text replacement by configuration, such as brand, tenant, or
+    language, for Rust apps.
 github: true
 languages:
 - rust
